@@ -1,7 +1,7 @@
 {
   "name": "PocketView",
   "short_name": "PocketView",
-  "description": "PocketView：安全、簡潔、完全離線的 HTML5 網頁檢視器",
+  "description": "PocketView",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",
