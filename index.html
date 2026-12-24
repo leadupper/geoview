@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="PocketView：安全、簡潔、完全離線的 HTML5 網頁與遊戲檢視器（支援獨立 IndexedDB 存檔與局部刪除）">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="PocketView">
+  <meta name="referrer" content="no-referrer">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230f172a'/%3E%3Crect x='20' y='22' width='60' height='56' rx='16' fill='none' stroke='%2338bdf8' stroke-width='7'/%3E%3Cpath d='M22 40h56' stroke='%2338bdf8' stroke-width='6' stroke-linecap='round'/%3E%3Cpath d='M36 53l14 14 14-14' fill='none' stroke='%23f8fafc' stroke-width='7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>PocketView</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: rgba(255, 255, 255, 0.92);
+      --surface-solid: #f8fafc;
+      --card: #f1f5f9;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: rgba(15, 23, 42, 0.12);
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.10);
+      --safe: #059669;
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.10);
+      --shadow: 0 14px 38px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f14;
+        --surface: rgba(15, 23, 42, 0.92);
+        --surface-solid: #111827;
+        --card: rgba(30, 41, 59, 0.72);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: rgba(241, 245, 249, 0.14);
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.15);
+        --safe: #34d399;
+        --danger: #f87171;
+        --danger-soft: rgba(248, 113, 113, 0.15);
+        --shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang HK", "Noto Sans TC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #viewer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #ffffff;
+      display: none;
+      z-index: 1;
+    }
+
+    body.has-file #viewer {
+      display: block;
+    }
+
+    #blank-state {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding:
+        calc(24px + var(--safe-top))
+        calc(24px + var(--safe-right))
+        calc(24px + var(--safe-bottom))
+        calc(24px + var(--safe-left));
+      z-index: 2;
+      transition: background 180ms ease;
+    }
+
+    body.has-file #blank-state {
+      display: none;
+    }
+
+    body.drag-over #blank-state {
+      background: var(--accent-soft);
+    }
+
+    .blank-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .open-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 22px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      transition: transform 140ms ease, border-color 140ms ease;
+    }
+
+    .open-trigger.secondary {
+      padding: 13px 16px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .open-trigger:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .open-trigger:active {
+      transform: scale(0.97);
+    }
+
+    .open-trigger svg {
+      width: 18px;
+      height: 18px;
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .open-trigger.secondary svg {
+      color: var(--muted);
+    }
+
+    .drop-hint {
+      position: fixed;
+      bottom: calc(28px + var(--safe-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: var(--muted);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+
+    body.drag-over .drop-hint {
+      opacity: 1;
+    }
+
+    /* Invisible tap-outside layer only active while dock is open */
+    #dock-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9;
+      display: none;
+      background: rgba(0, 0, 0, 0.14);
+    }
+
+    body.dock-visible #dock-backdrop {
+      display: block;
+    }
+
+    /* Dock is COMPLETELY hidden until summoned by 3-finger touch (or Ctrl+Shift+M) */
+    #dock {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + var(--safe-bottom));
+      transform: translateX(-50%);
+      z-index: 10;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 12px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      max-width: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
+      min-width: min(320px, calc(100vw - 24px - var(--safe-left) - var(--safe-right)));
+    }
+
+    body.has-file.dock-visible #dock {
+      display: flex;
+    }
+
+    .dock-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 4px 2px;
+    }
+
+    .dock-title-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .save-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--safe);
+      flex-shrink: 0;
+    }
+
+    .dock-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .dock-meta {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .dock-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+    }
+
+    .dock-btn {
+      flex: 1;
+      height: 40px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 12px;
+      background: rgba(128, 128, 128, 0.09);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 120ms ease, transform 120ms ease;
+    }
+
+    .dock-btn:hover {
+      background: rgba(128, 128, 128, 0.16);
+    }
+
+    .dock-btn:active {
+      transform: scale(0.94);
+    }
+
+    .dock-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    /* Save Manager Modal */
+    #save-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding:
+        calc(16px + var(--safe-top))
+        calc(16px + var(--safe-right))
+        calc(16px + var(--safe-bottom))
+        calc(16px + var(--safe-left));
+      background: rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    #save-modal-backdrop.open {
+      display: flex;
+    }
+
+    #save-modal {
+      width: 100%;
+      max-width: 460px;
+      max-height: min(82dvh, 660px);
+      display: flex;
+      flex-direction: column;
+      border-radius: 22px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .icon-close {
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .icon-close:hover {
+      background: rgba(128, 128, 128, 0.14);
+      color: var(--text);
+    }
+
+    .modal-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-select {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .modal-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-btn {
+      height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    .pill-btn:hover {
+      border-color: var(--accent);
+    }
+
+    .pill-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .pill-btn.danger {
+      background: var(--danger-soft);
+      border-color: transparent;
+      color: var(--danger);
+    }
+
+    .pill-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .import-mode-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-left: auto;
+      user-select: none;
+    }
+
+    .modal-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .save-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--card);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: border-color 120ms ease;
+    }
+
+    .save-item:hover {
+      border-color: var(--border);
+    }
+
+    .save-item input[type="checkbox"] {
+      width: 17px;
+      height: 17px;
+      margin-top: 2px;
+      accent-color: var(--accent);
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .save-item-body {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .save-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .save-item-key {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    .save-item-tag {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .save-item-preview {
+      margin-top: 3px;
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .modal-empty {
+      padding: 36px 16px;
+      text-align: center;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-solid);
+    }
+
+    .foot-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .link-btn {
+      padding: 4px 2px;
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .link-btn.danger {
+      color: var(--danger);
+    }
+
+    #drag-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+
+    body.has-file.drag-over #drag-overlay {
+      display: flex;
+    }
+
+    .drag-badge {
+      padding: 12px 20px;
+      border-radius: 999px;
+      background: var(--surface-solid);
+      border: 1.5px solid var(--accent);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 500;
+      box-shadow: var(--shadow);
+    }
+
+    #toast {
+      position: fixed;
+      top: calc(14px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 60;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease;
+      max-width: calc(100vw - 32px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #file-input,
+    #import-input {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <input id="file-input" type="file" accept=".html,.htm,.xhtml,.svg,.txt,text/html,text/plain,image/svg+xml">
+  <input id="import-input" type="file" accept=".json,application/json">
+
+  <main id="blank-state" aria-label="PocketView 空白檢視器">
+    <div class="blank-actions">
+      <button id="btn-open-blank" class="open-trigger" type="button" aria-label="開啟 HTML 檔案">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="12" y1="18" x2="12" y2="12"/>
+          <polyline points="9 15 12 12 15 15"/>
+        </svg>
+        <span>開啟 HTML</span>
+      </button>
+      <button id="btn-saves-blank" class="open-trigger secondary" type="button" title="管理存檔" aria-label="管理存檔">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <ellipse cx="12" cy="5" rx="9" ry="3"/>
+          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+        </svg>
+        <span>存檔</span>
+      </button>
+    </div>
+    <div class="drop-hint">放開即可離線檢視</div>
+  </main>
+
+  <iframe id="viewer" title="PocketView 離線檢視區" allow="geolocation" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" referrerpolicy="no-referrer"></iframe>
+
+  <div id="dock-backdrop" aria-hidden="true"></div>
+
+  <nav id="dock" aria-label="PocketView 隱藏控制列">
+    <div class="dock-header">
+      <div class="dock-title-group">
+        <span class="save-dot" title="獨立 IndexedDB 存檔已啟用"></span>
+        <span id="dock-name" class="dock-name"></span>
+      </div>
+      <span id="dock-meta" class="dock-meta">獨立存檔中</span>
+    </div>
+    <div class="dock-actions">
+      <button id="btn-open-dock" class="dock-btn" type="button" title="開啟其他檔案" aria-label="開啟其他檔案">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+      </button>
+      <button id="btn-manage-saves" class="dock-btn" type="button" title="存檔管理（匯入／局部刪除）" aria-label="存檔管理">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <ellipse cx="12" cy="5" rx="9" ry="3"/>
+          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+        </svg>
+      </button>
+      <button id="btn-export" class="dock-btn" type="button" title="匯出此檔存檔 (JSON)" aria-label="匯出存檔">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="7 10 12 15 17 10"/>
+          <line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+      </button>
+      <button id="btn-fullscreen" class="dock-btn" type="button" title="全螢幕" aria-label="切換全螢幕">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 3 21 3 21 9"/>
+          <polyline points="9 21 3 21 3 15"/>
+          <line x1="21" y1="3" x2="14" y2="10"/>
+          <line x1="3" y1="21" x2="10" y2="14"/>
+        </svg>
+      </button>
+      <button id="btn-clear" class="dock-btn" type="button" title="關閉檔案" aria-label="關閉檔案">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Save Manager Modal -->
+  <div id="save-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="save-modal-title">
+    <div id="save-modal">
+      <div class="modal-head">
+        <span id="save-modal-title" class="modal-title">存檔管理（IndexedDB）</span>
+        <button id="btn-close-modal" class="icon-close" type="button" aria-label="關閉">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-toolbar">
+        <select id="save-ns-select" class="modal-select" aria-label="選擇檔案存檔"></select>
+        <div class="modal-row">
+          <button id="btn-modal-import" class="pill-btn primary" type="button">匯入 JSON</button>
+          <button id="btn-modal-export" class="pill-btn" type="button">匯出 JSON</button>
+          <label class="import-mode-label">
+            <input id="chk-import-merge" type="checkbox" checked>
+            <span>匯入時合併</span>
+          </label>
+        </div>
+      </div>
+      <div id="save-list" class="modal-list"></div>
+      <div class="modal-foot">
+        <div class="foot-left">
+          <button id="btn-select-all" class="link-btn" type="button">全選</button>
+          <button id="btn-wipe-ns" class="link-btn danger" type="button">刪除此檔全部</button>
+        </div>
+        <button id="btn-delete-selected" class="pill-btn danger" type="button" disabled>刪除已選 (0)</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="drag-overlay" aria-hidden="true">
+    <div class="drag-badge">放開即可取代目前畫面</div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const DB_NAME = 'PocketViewSavesDB';
+      const DB_VERSION = 1;
+      const STORE_NAME = 'namespaces';
+
+      const fileInput = document.getElementById('file-input');
+      const importInput = document.getElementById('import-input');
+      const viewer = document.getElementById('viewer');
+      const dockBackdrop = document.getElementById('dock-backdrop');
+      const dockName = document.getElementById('dock-name');
+      const dockMeta = document.getElementById('dock-meta');
+      const toast = document.getElementById('toast');
+
+      const btnOpenBlank = document.getElementById('btn-open-blank');
+      const btnSavesBlank = document.getElementById('btn-saves-blank');
+      const btnOpenDock = document.getElementById('btn-open-dock');
+      const btnManageSaves = document.getElementById('btn-manage-saves');
+      const btnExport = document.getElementById('btn-export');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+      const btnClear = document.getElementById('btn-clear');
+
+      const modalBackdrop = document.getElementById('save-modal-backdrop');
+      const btnCloseModal = document.getElementById('btn-close-modal');
+      const nsSelect = document.getElementById('save-ns-select');
+      const saveList = document.getElementById('save-list');
+      const btnModalImport = document.getElementById('btn-modal-import');
+      const btnModalExport = document.getElementById('btn-modal-export');
+      const chkImportMerge = document.getElementById('chk-import-merge');
+      const btnSelectAll = document.getElementById('btn-select-all');
+      const btnWipeNs = document.getElementById('btn-wipe-ns');
+      const btnDeleteSelected = document.getElementById('btn-delete-selected');
+
+      let dbPromise = null;
+      let currentFileKey = '';
+      let currentFileName = '';
+      let currentRawMarkup = '';
+      let currentState = { kv: {}, idb: {} };
+
+      let modalTargetKey = '';
+      let modalTargetData = { kv: {}, idb: {} };
+
+      let toastTimer = null;
+      let dragDepth = 0;
+      let lastToggleTime = 0;
+      let persistTimer = null;
+      const geoWatchMap = new Map();
+
+      if (!document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen) {
+        btnFullscreen.style.display = 'none';
+      }
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove('show');
+        }, 2200);
+      }
+
+      function setDockVisible(visible) {
+        if (!document.body.classList.contains('has-file')) {
+          document.body.classList.remove('dock-visible');
+          return;
+        }
+        document.body.classList.toggle('dock-visible', visible);
+        if (visible) updateSaveMeta();
+      }
+
+      function toggleDock() {
+        if (modalBackdrop.classList.contains('open')) return;
+        const now = Date.now();
+        if (now - lastToggleTime < 400) return;
+        lastToggleTime = now;
+        setDockVisible(!document.body.classList.contains('dock-visible'));
+      }
+
+      // --- Parent IndexedDB Storage Manager ---
+      function openParentDB() {
+        if (dbPromise) return dbPromise;
+        dbPromise = new Promise(function (resolve) {
+          if (!window.indexedDB) {
+            resolve(null);
+            return;
+          }
+          try {
+            const req = window.indexedDB.open(DB_NAME, DB_VERSION);
+            req.onupgradeneeded = function (e) {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains(STORE_NAME)) {
+                db.createObjectStore(STORE_NAME);
+              }
+            };
+            req.onsuccess = function (e) { resolve(e.target.result); };
+            req.onerror = function () { resolve(null); };
+          } catch (_) {
+            resolve(null);
+          }
+        });
+        return dbPromise;
+      }
+
+      function normalizeFileKey(name) {
+        return 'file:' + (name || 'untitled.html').trim().toLowerCase();
+      }
+
+      function displayNameFromKey(key) {
+        return key.indexOf('file:') === 0 ? key.slice(5) : key;
+      }
+
+      function listNamespaces() {
+        return openParentDB().then(function (db) {
+          if (!db) return [];
+          return new Promise(function (resolve) {
+            try {
+              const tx = db.transaction(STORE_NAME, 'readonly');
+              const req = tx.objectStore(STORE_NAME).getAllKeys();
+              req.onsuccess = function () {
+                const keys = Array.isArray(req.result) ? req.result.map(String) : [];
+                keys.sort();
+                resolve(keys);
+              };
+              req.onerror = function () { resolve([]); };
+            } catch (_) {
+              resolve([]);
+            }
+          });
+        });
+      }
+
+      function readNamespace(fileKey) {
+        return openParentDB().then(function (db) {
+          if (!db) return { kv: {}, idb: {} };
+          return new Promise(function (resolve) {
+            try {
+              const tx = db.transaction(STORE_NAME, 'readonly');
+              const req = tx.objectStore(STORE_NAME).get(fileKey);
+              req.onsuccess = function () {
+                const val = req.result;
+                if (val && typeof val === 'object') {
+                  resolve({
+                    kv: (val.kv && typeof val.kv === 'object') ? val.kv : {},
+                    idb: (val.idb && typeof val.idb === 'object') ? val.idb : {}
+                  });
+                } else {
+                  resolve({ kv: {}, idb: {} });
+                }
+              };
+              req.onerror = function () { resolve({ kv: {}, idb: {} }); };
+            } catch (_) {
+              resolve({ kv: {}, idb: {} });
+            }
+          });
+        });
+      }
+
+      function writeNamespace(fileKey, data) {
+        return openParentDB().then(function (db) {
+          if (!db) return false;
+          return new Promise(function (resolve) {
+            try {
+              const tx = db.transaction(STORE_NAME, 'readwrite');
+              tx.objectStore(STORE_NAME).put(data, fileKey);
+              tx.oncomplete = function () { resolve(true); };
+              tx.onerror = function () { resolve(false); };
+            } catch (_) {
+              resolve(false);
+            }
+          });
+        });
+      }
+
+      function deleteNamespace(fileKey) {
+        return openParentDB().then(function (db) {
+          if (!db) return false;
+          return new Promise(function (resolve) {
+            try {
+              const tx = db.transaction(STORE_NAME, 'readwrite');
+              tx.objectStore(STORE_NAME).delete(fileKey);
+              tx.oncomplete = function () { resolve(true); };
+              tx.onerror = function () { resolve(false); };
+            } catch (_) {
+              resolve(false);
+            }
+          });
+        });
+      }
+
+      function schedulePersist() {
+        if (!currentFileKey) return;
+        clearTimeout(persistTimer);
+        persistTimer = setTimeout(function () {
+          writeNamespace(currentFileKey, currentState);
+          updateSaveMeta();
+        }, 80);
+      }
+
+      function updateSaveMeta() {
+        const kvCount = Object.keys(currentState.kv || {}).length;
+        const dbNames = Object.keys(currentState.idb || {});
+        if (kvCount === 0 && dbNames.length === 0) {
+          dockMeta.textContent = '獨立存檔已就緒';
+        } else {
+          dockMeta.textContent = '已存 ' + kvCount + ' 項' + (dbNames.length ? ' · ' + dbNames.length + ' DB' : '');
+        }
+      }
+
+      function safeJsonForScript(obj) {
+        return JSON.stringify(obj)
+          .replace(/</g, '\\u003c')
+          .replace(/>/g, '\\u003e')
+          .replace(/&/g, '\\u0026')
+          .replace(/\u2028/g, '\\u2028')
+          .replace(/\u2029/g, '\\u2029');
+      }
+
+      function buildBridgeScript(initialState) {
+        const serialized = safeJsonForScript(initialState);
+        return '<script data-pv-bridge="1">(function(){' +
+          'var __pvState=' + serialized + ';' +
+          'var __pvLast=0;' +
+          'function __pvPost(msg){try{parent.postMessage(msg,"*");}catch(_){}}' +
+          'window.addEventListener("touchstart",function(e){' +
+            'if(e.touches&&e.touches.length===3){' +
+              'var n=Date.now();if(n-__pvLast>450){__pvLast=n;__pvPost({__pv:"toggle-dock"});}' +
+            '}' +
+          '},{passive:true,capture:true});' +
+          'window.addEventListener("keydown",function(e){' +
+            'if((e.ctrlKey&&e.shiftKey&&(e.key==="M"||e.key==="m"))||(e.altKey&&(e.key==="m"||e.key==="M"))){' +
+              'e.preventDefault();__pvPost({__pv:"toggle-dock"});' +
+            '}' +
+          '},true);' +
+          'var kv=__pvState.kv||{};' +
+          'function syncKV(){__pvPost({__pv:"kv-sync",kv:kv});}' +
+          'function makeStorage(store,persist){' +
+            'var api={' +
+              'getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(store,k)?store[k]:null;},' +
+              'setItem:function(k,v){k=String(k);store[k]=String(v);if(persist)syncKV();},' +
+              'removeItem:function(k){k=String(k);delete store[k];if(persist)syncKV();},' +
+              'clear:function(){Object.keys(store).forEach(function(k){delete store[k];});if(persist)syncKV();},' +
+              'key:function(i){var ks=Object.keys(store);return (i>=0&&i<ks.length)?ks[i]:null;}' +
+            '};' +
+            'return new Proxy(api,{' +
+              'get:function(t,p){if(p==="length")return Object.keys(store).length;if(p in t)return t[p];return Object.prototype.hasOwnProperty.call(store,p)?store[p]:undefined;},' +
+              'set:function(t,p,v){if(p in t||p==="length")return true;store[String(p)]=String(v);if(persist)syncKV();return true;},' +
+              'deleteProperty:function(t,p){if(Object.prototype.hasOwnProperty.call(store,p)){delete store[p];if(persist)syncKV();}return true;},' +
+              'has:function(t,p){return p in t||Object.prototype.hasOwnProperty.call(store,p);},' +
+              'ownKeys:function(){return Object.keys(store);},' +
+              'getOwnPropertyDescriptor:function(t,p){if(Object.prototype.hasOwnProperty.call(store,p))return{enumerable:true,configurable:true,value:store[p]};}' +
+            '});' +
+          '}' +
+          'var fakeLS=makeStorage(kv,true);' +
+          'var fakeSS=makeStorage({},false);' +
+          'try{Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return fakeLS;}});}catch(_){}' +
+          'try{Object.defineProperty(window,"sessionStorage",{configurable:true,get:function(){return fakeSS;}});}catch(_){}' +
+          'var idbData=__pvState.idb||{};' +
+          'function syncIDB(){__pvPost({__pv:"idb-sync",idb:idbData});}' +
+          'function makeDOMStringList(arr){var a=arr.slice();a.contains=function(x){return a.indexOf(x)!==-1;};a.item=function(i){return a[i]||null;};return a;}' +
+          'function makeReq(){return{result:undefined,error:null,readyState:"pending",onsuccess:null,onerror:null};}' +
+          'function fire(req,val,err){setTimeout(function(){req.readyState="done";if(err){req.error=err;if(typeof req.onerror==="function")req.onerror({target:req});}else{req.result=val;if(typeof req.onsuccess==="function")req.onsuccess({target:req});}},0);}' +
+          'function makeStore(dbObj,sName){' +
+            'if(!dbObj.stores[sName])dbObj.stores[sName]={keyPath:null,autoIncrement:false,nextKey:1,entries:[]};' +
+            'var st=dbObj.stores[sName];' +
+            'function findIdx(key){for(var i=0;i<st.entries.length;i++){if(String(st.entries[i].k)===String(key))return i;}return -1;}' +
+            'return{' +
+              'name:sName,keyPath:st.keyPath,autoIncrement:st.autoIncrement,indexNames:makeDOMStringList([]),' +
+              'get:function(k){var r=makeReq();var i=findIdx(k);fire(r,i>=0?JSON.parse(JSON.stringify(st.entries[i].v)):undefined);return r;},' +
+              'getAll:function(){var r=makeReq();fire(r,st.entries.map(function(e){return JSON.parse(JSON.stringify(e.v));}));return r;},' +
+              'getAllKeys:function(){var r=makeReq();fire(r,st.entries.map(function(e){return e.k;}));return r;},' +
+              'count:function(){var r=makeReq();fire(r,st.entries.length);return r;},' +
+              'put:function(val,key){var r=makeReq();var k=(key!==undefined)?key:(st.keyPath&&val&&val[st.keyPath]!==undefined?val[st.keyPath]:(st.nextKey++));var copy=val===undefined?undefined:JSON.parse(JSON.stringify(val));var i=findIdx(k);if(i>=0)st.entries[i].v=copy;else st.entries.push({k:k,v:copy});syncIDB();fire(r,k);return r;},' +
+              'add:function(val,key){return this.put(val,key);},' +
+              'delete:function(k){var r=makeReq();var i=findIdx(k);if(i>=0){st.entries.splice(i,1);syncIDB();}fire(r,undefined);return r;},' +
+              'clear:function(){var r=makeReq();st.entries=[];syncIDB();fire(r,undefined);return r;},' +
+              'openCursor:function(){var r=makeReq();var idx=0;function step(){if(idx<st.entries.length){var cur={key:st.entries[idx].k,primaryKey:st.entries[idx].k,value:JSON.parse(JSON.stringify(st.entries[idx].v)),continue:function(){idx++;setTimeout(step,0);},delete:function(){st.entries.splice(idx,1);syncIDB();}};fire(r,cur);}else{fire(r,null);}}step();return r;},' +
+              'createIndex:function(){return{};}' +
+            '};' +
+          '}' +
+          'function makeDB(name,dbObj){' +
+            'return{' +
+              'name:name,version:dbObj.version||1,' +
+              'get objectStoreNames(){return makeDOMStringList(Object.keys(dbObj.stores));},' +
+              'createObjectStore:function(sName,opts){if(!dbObj.stores[sName]){dbObj.stores[sName]={keyPath:(opts&&opts.keyPath)||null,autoIncrement:Boolean(opts&&opts.autoIncrement),nextKey:1,entries:[]};syncIDB();}return makeStore(dbObj,sName);},' +
+              'deleteObjectStore:function(sName){delete dbObj.stores[sName];syncIDB();},' +
+              'transaction:function(){var tx={oncomplete:null,onerror:null,onabort:null,objectStore:function(sName){return makeStore(dbObj,sName);},abort:function(){}};setTimeout(function(){if(typeof tx.oncomplete==="function")tx.oncomplete({target:tx});},10);return tx;},' +
+              'close:function(){}' +
+            '};' +
+          '}' +
+          'var fakeIDB={' +
+            'open:function(name,ver){' +
+              'var r=makeReq();r.onupgradeneeded=null;' +
+              'setTimeout(function(){' +
+                'var exists=Object.prototype.hasOwnProperty.call(idbData,name);' +
+                'var targetVer=ver||(exists?idbData[name].version:1);' +
+                'var oldVer=exists?idbData[name].version:0;' +
+                'if(!exists)idbData[name]={version:targetVer,stores:{}};else if(targetVer>oldVer)idbData[name].version=targetVer;' +
+                'var db=makeDB(name,idbData[name]);r.result=db;r.readyState="done";' +
+                'if(!exists||targetVer>oldVer){if(typeof r.onupgradeneeded==="function")r.onupgradeneeded({target:r,oldVersion:oldVer,newVersion:targetVer});syncIDB();}' +
+                'if(typeof r.onsuccess==="function")r.onsuccess({target:r});' +
+              '},0);' +
+              'return r;' +
+            '},' +
+            'deleteDatabase:function(name){var r=makeReq();delete idbData[name];syncIDB();fire(r,undefined);return r;},' +
+            'databases:function(){return Promise.resolve(Object.keys(idbData).map(function(n){return{name:n,version:idbData[n].version};}));}' +
+          '};' +
+          'try{Object.defineProperty(window,"indexedDB",{configurable:true,get:function(){return fakeIDB;}});}catch(_){}' +
+          // --- Safe Geolocation bridge proxied to parent HTTPS origin ---
+          'var __pvGeoNextId=1,__pvGeoPending={},__pvGeoWatches={};' +
+          'function __pvCleanGeoOpts(o){if(!o||typeof o!=="object")return{};var r={};if(typeof o.enableHighAccuracy==="boolean")r.enableHighAccuracy=o.enableHighAccuracy;if(typeof o.timeout==="number"&&isFinite(o.timeout))r.timeout=o.timeout;if(typeof o.maximumAge==="number"&&isFinite(o.maximumAge))r.maximumAge=o.maximumAge;return r;}' +
+          'window.addEventListener("message",function(e){' +
+            'if(e.source!==parent)return;var m=e.data;if(!m||typeof m!=="object")return;' +
+            'if(m.__pv==="geo-res"){var cb=__pvGeoPending[m.id];delete __pvGeoPending[m.id];if(cb){if(m.ok&&typeof cb.ok==="function")cb.ok(m.pos);else if(!m.ok&&typeof cb.err==="function")cb.err(m.err);}}' +
+            'else if(m.__pv==="geo-watch-res"){var wcb=__pvGeoWatches[m.watchId];if(wcb){if(m.ok&&typeof wcb.ok==="function")wcb.ok(m.pos);else if(!m.ok&&typeof wcb.err==="function")wcb.err(m.err);}}' +
+          '});' +
+          'var fakeGeo={' +
+            'getCurrentPosition:function(ok,err,opts){var id=__pvGeoNextId++;__pvGeoPending[id]={ok:ok,err:err};__pvPost({__pv:"geo-get",id:id,options:__pvCleanGeoOpts(opts)});},' +
+            'watchPosition:function(ok,err,opts){var wid=__pvGeoNextId++;__pvGeoWatches[wid]={ok:ok,err:err};__pvPost({__pv:"geo-watch",watchId:wid,options:__pvCleanGeoOpts(opts)});return wid;},' +
+            'clearWatch:function(wid){if(__pvGeoWatches[wid]){delete __pvGeoWatches[wid];__pvPost({__pv:"geo-clear",watchId:wid});}}' +
+          '};' +
+          'try{Object.defineProperty(navigator,"geolocation",{configurable:true,get:function(){return fakeGeo;}});}catch(_){}' +
+        '})();<\/script>';
+      }
+
+      function injectBridge(html, initialState) {
+        const bridge = buildBridgeScript(initialState);
+        const headMatch = html.match(/<head[^>]*>/i);
+        if (headMatch) {
+          const idx = headMatch.index + headMatch[0].length;
+          return html.slice(0, idx) + bridge + html.slice(idx);
+        }
+        const htmlMatch = html.match(/<html[^>]*>/i);
+        if (htmlMatch) {
+          const idx = htmlMatch.index + htmlMatch[0].length;
+          return html.slice(0, idx) + bridge + html.slice(idx);
+        }
+        return bridge + html;
+      }
+
+      function escapeHtmlForTextPreview(text) {
+        return text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+      }
+
+      function renderCurrentDocument() {
+        clearAllGeoWatches();
+        viewer.srcdoc = injectBridge(currentRawMarkup, currentState);
+      }
+
+      function loadFile(file) {
+        if (!file) return;
+        const name = file.name || '未命名.html';
+        const lower = name.toLowerCase();
+        const reader = new FileReader();
+
+        reader.onload = function (event) {
+          const content = typeof event.target.result === 'string' ? event.target.result : '';
+          if (lower.endsWith('.txt')) {
+            currentRawMarkup =
+              '<!DOCTYPE html><html lang="zh-HK"><head><meta charset="UTF-8">' +
+              '<meta name="viewport" content="width=device-width,initial-scale=1.0">' +
+              '<style>body{margin:0;padding:24px;font:15px/1.6 -apple-system,BlinkMacSystemFont,monospace;white-space:pre-wrap;word-break:break-word;background:#fff;color:#0f172a;}' +
+              '@media(prefers-color-scheme:dark){body{background:#0b0f14;color:#f1f5f9;}}</style></head>' +
+              '<body>' + escapeHtmlForTextPreview(content) + '</body></html>';
+          } else {
+            currentRawMarkup = content;
+          }
+
+          currentFileName = name;
+          currentFileKey = normalizeFileKey(name);
+
+          readNamespace(currentFileKey).then(function (loadedState) {
+            currentState = loadedState;
+            dockName.textContent = name;
+            document.title = name;
+            document.body.classList.add('has-file');
+            setDockVisible(false);
+            updateSaveMeta();
+            renderCurrentDocument();
+            showToast('三指輕觸螢幕開啟選單');
+          });
+        };
+
+        reader.onerror = function () { showToast('無法讀取檔案'); };
+        reader.readAsText(file, 'utf-8');
+      }
+
+      function clearAllGeoWatches() {
+        if (!geoWatchMap.size) return;
+        geoWatchMap.forEach(function (realId) {
+          try {
+            if (navigator.geolocation) navigator.geolocation.clearWatch(realId);
+          } catch (_) {}
+        });
+        geoWatchMap.clear();
+      }
+
+      function postToViewer(msg) {
+        try {
+          if (viewer.contentWindow) viewer.contentWindow.postMessage(msg, '*');
+        } catch (_) {}
+      }
+
+      function serializeGeoPos(pos) {
+        var c = pos && pos.coords ? pos.coords : {};
+        return {
+          coords: {
+            latitude: c.latitude,
+            longitude: c.longitude,
+            accuracy: c.accuracy,
+            altitude: c.altitude,
+            altitudeAccuracy: c.altitudeAccuracy,
+            heading: c.heading,
+            speed: c.speed
+          },
+          timestamp: pos.timestamp || Date.now()
+        };
+      }
+
+      function serializeGeoErr(err) {
+        return {
+          code: (err && typeof err.code === 'number') ? err.code : 2,
+          message: (err && err.message) ? String(err.message) : 'Location unavailable',
+          PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
+          TIMEOUT: 3
+        };
+      }
+
+      function clearViewer() {
+        clearAllGeoWatches();
+        currentRawMarkup = '';
+        currentFileKey = '';
+        currentFileName = '';
+        currentState = { kv: {}, idb: {} };
+        viewer.removeAttribute('srcdoc');
+        dockName.textContent = '';
+        document.title = 'PocketView';
+        document.body.classList.remove('has-file', 'dock-visible');
+        fileInput.value = '';
+      }
+
+      function triggerPicker() {
+        fileInput.value = '';
+        fileInput.click();
+      }
+
+      function exportNamespaceJson(fileKey, data) {
+        if (!fileKey) return;
+        const fName = displayNameFromKey(fileKey);
+        const payload = {
+          app: 'PocketView',
+          version: 1,
+          file: fName,
+          exportedAt: new Date().toISOString(),
+          data: data
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fName.replace(/\.[^.]+$/, '') + '.pocketview-save.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        showToast('已匯出存檔');
+      }
+
+      function toggleFullscreen() {
+        const doc = document;
+        const el = document.documentElement;
+        const isFull = doc.fullscreenElement || doc.webkitFullscreenElement;
+        if (!isFull) {
+          if (el.requestFullscreen) el.requestFullscreen().catch(function () {});
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } else {
+          if (doc.exitFullscreen) doc.exitFullscreen().catch(function () {});
+          else if (doc.webkitExitFullscreen) doc.webkitExitFullscreen();
+        }
+      }
+
+      // --- Save Manager Modal Logic ---
+      function formatBytes(str) {
+        const bytes = new Blob([str || '']).size;
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
+      function updateDeleteButtonState() {
+        const checks = saveList.querySelectorAll('input[type="checkbox"]:checked');
+        const allChecks = saveList.querySelectorAll('input[type="checkbox"]');
+        btnDeleteSelected.textContent = '刪除已選 (' + checks.length + ')';
+        btnDeleteSelected.disabled = checks.length === 0;
+        btnSelectAll.textContent = (allChecks.length > 0 && checks.length === allChecks.length) ? '取消全選' : '全選';
+        btnSelectAll.disabled = allChecks.length === 0;
+      }
+
+      function renderSaveItems() {
+        saveList.innerHTML = '';
+        const kvKeys = Object.keys(modalTargetData.kv || {}).sort();
+        const dbKeys = Object.keys(modalTargetData.idb || {}).sort();
+
+        if (!modalTargetKey) {
+          const empty = document.createElement('div');
+          empty.className = 'modal-empty';
+          empty.textContent = '目前未有任何檔案存檔，可先匯入 JSON 或開啟 HTML 遊戲。';
+          saveList.appendChild(empty);
+          btnModalExport.disabled = true;
+          btnWipeNs.disabled = true;
+          updateDeleteButtonState();
+          return;
+        }
+
+        btnModalExport.disabled = (kvKeys.length === 0 && dbKeys.length === 0);
+        btnWipeNs.disabled = false;
+
+        if (kvKeys.length === 0 && dbKeys.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'modal-empty';
+          empty.textContent = '此檔案暫無已儲存嘅項目。';
+          saveList.appendChild(empty);
+          updateDeleteButtonState();
+          return;
+        }
+
+        kvKeys.forEach(function (k) {
+          const val = String(modalTargetData.kv[k] ?? '');
+          const label = document.createElement('label');
+          label.className = 'save-item';
+
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.dataset.kind = 'kv';
+          cb.dataset.key = k;
+          cb.addEventListener('change', updateDeleteButtonState);
+
+          const body = document.createElement('div');
+          body.className = 'save-item-body';
+
+          const top = document.createElement('div');
+          top.className = 'save-item-top';
+
+          const keyEl = document.createElement('span');
+          keyEl.className = 'save-item-key';
+          keyEl.textContent = k;
+
+          const tag = document.createElement('span');
+          tag.className = 'save-item-tag';
+          tag.textContent = 'KV · ' + formatBytes(val);
+
+          const prev = document.createElement('div');
+          prev.className = 'save-item-preview';
+          prev.textContent = val.slice(0, 120) || '（空字串）';
+
+          top.appendChild(keyEl);
+          top.appendChild(tag);
+          body.appendChild(top);
+          body.appendChild(prev);
+          label.appendChild(cb);
+          label.appendChild(body);
+          saveList.appendChild(label);
+        });
+
+        dbKeys.forEach(function (dbName) {
+          const dbObj = modalTargetData.idb[dbName] || {};
+          const stores = dbObj.stores || {};
+          const storeNames = Object.keys(stores);
+          let totalRecords = 0;
+          storeNames.forEach(function (sn) {
+            totalRecords += Array.isArray(stores[sn].entries) ? stores[sn].entries.length : 0;
+          });
+
+          const label = document.createElement('label');
+          label.className = 'save-item';
+
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.dataset.kind = 'idb';
+          cb.dataset.key = dbName;
+          cb.addEventListener('change', updateDeleteButtonState);
+
+          const body = document.createElement('div');
+          body.className = 'save-item-body';
+
+          const top = document.createElement('div');
+          top.className = 'save-item-top';
+
+          const keyEl = document.createElement('span');
+          keyEl.className = 'save-item-key';
+          keyEl.textContent = dbName;
+
+          const tag = document.createElement('span');
+          tag.className = 'save-item-tag';
+          tag.textContent = 'DB · ' + totalRecords + ' 筆';
+
+          const prev = document.createElement('div');
+          prev.className = 'save-item-preview';
+          prev.textContent = storeNames.length ? ('Stores: ' + storeNames.join(', ')) : '空資料庫';
+
+          top.appendChild(keyEl);
+          top.appendChild(tag);
+          body.appendChild(top);
+          body.appendChild(prev);
+          label.appendChild(cb);
+          label.appendChild(body);
+          saveList.appendChild(label);
+        });
+
+        updateDeleteButtonState();
+      }
+
+      function loadModalNamespace(key) {
+        modalTargetKey = key || '';
+        if (!modalTargetKey) {
+          modalTargetData = { kv: {}, idb: {} };
+          renderSaveItems();
+          return;
+        }
+        readNamespace(modalTargetKey).then(function (data) {
+          modalTargetData = data;
+          renderSaveItems();
+        });
+      }
+
+      function openSaveManager(preferredKey) {
+        setDockVisible(false);
+        listNamespaces().then(function (keys) {
+          const allKeys = keys.slice();
+          if (currentFileKey && allKeys.indexOf(currentFileKey) === -1) {
+            allKeys.unshift(currentFileKey);
+          }
+
+          nsSelect.innerHTML = '';
+          if (allKeys.length === 0) {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = '（未有任何存檔）';
+            nsSelect.appendChild(opt);
+            nsSelect.disabled = true;
+            btnModalImport.disabled = false;
+            loadModalNamespace('');
+          } else {
+            nsSelect.disabled = false;
+            allKeys.forEach(function (k) {
+              const opt = document.createElement('option');
+              opt.value = k;
+              opt.textContent = displayNameFromKey(k) + (k === currentFileKey ? '（開啟中）' : '');
+              nsSelect.appendChild(opt);
+            });
+            const pick = (preferredKey && allKeys.indexOf(preferredKey) !== -1)
+              ? preferredKey
+              : (currentFileKey && allKeys.indexOf(currentFileKey) !== -1 ? currentFileKey : allKeys[0]);
+            nsSelect.value = pick;
+            loadModalNamespace(pick);
+          }
+          modalBackdrop.classList.add('open');
+        });
+      }
+
+      function closeSaveManager() {
+        modalBackdrop.classList.remove('open');
+      }
+
+      function syncActiveIfMatches(key, data, shouldReload) {
+        if (currentFileKey && key === currentFileKey) {
+          currentState = JSON.parse(JSON.stringify(data));
+          updateSaveMeta();
+          if (shouldReload) renderCurrentDocument();
+        }
+      }
+
+      function deleteSelectedItems() {
+        if (!modalTargetKey) return;
+        const checked = Array.from(saveList.querySelectorAll('input[type="checkbox"]:checked'));
+        if (checked.length === 0) return;
+        if (!window.confirm('確定要刪除已勾選的 ' + checked.length + ' 個存檔項目？')) return;
+
+        checked.forEach(function (cb) {
+          const kind = cb.dataset.kind;
+          const k = cb.dataset.key;
+          if (kind === 'kv' && modalTargetData.kv) {
+            delete modalTargetData.kv[k];
+          } else if (kind === 'idb' && modalTargetData.idb) {
+            delete modalTargetData.idb[k];
+          }
+        });
+
+        writeNamespace(modalTargetKey, modalTargetData).then(function () {
+          syncActiveIfMatches(modalTargetKey, modalTargetData, true);
+          renderSaveItems();
+          showToast('已刪除 ' + checked.length + ' 個項目');
+        });
+      }
+
+      function importSaveJson(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (event) {
+          try {
+            const parsed = JSON.parse(event.target.result);
+            let targetKey = modalTargetKey || currentFileKey;
+            if (!targetKey && parsed && typeof parsed.file === 'string' && parsed.file.trim()) {
+              targetKey = normalizeFileKey(parsed.file);
+            }
+            if (!targetKey) {
+              targetKey = normalizeFileKey(file.name.replace(/\.pocketview-save\.json$/i, '.html').replace(/\.json$/i, '.html'));
+            }
+
+            let incomingKv = {};
+            let incomingIdb = {};
+            if (parsed && parsed.data && typeof parsed.data === 'object') {
+              incomingKv = (parsed.data.kv && typeof parsed.data.kv === 'object') ? parsed.data.kv : {};
+              incomingIdb = (parsed.data.idb && typeof parsed.data.idb === 'object') ? parsed.data.idb : {};
+            } else if (parsed && typeof parsed === 'object' && (parsed.kv || parsed.idb)) {
+              incomingKv = (parsed.kv && typeof parsed.kv === 'object') ? parsed.kv : {};
+              incomingIdb = (parsed.idb && typeof parsed.idb === 'object') ? parsed.idb : {};
+            } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              // Raw { key: value } JSON imported directly as localStorage entries
+              Object.keys(parsed).forEach(function (k) {
+                incomingKv[k] = typeof parsed[k] === 'string' ? parsed[k] : JSON.stringify(parsed[k]);
+              });
+            } else {
+              throw new Error('Invalid format');
+            }
+
+            const merge = chkImportMerge.checked;
+            readNamespace(targetKey).then(function (existing) {
+              const nextData = {
+                kv: merge ? Object.assign({}, existing.kv, incomingKv) : Object.assign({}, incomingKv),
+                idb: merge ? Object.assign({}, existing.idb, incomingIdb) : Object.assign({}, incomingIdb)
+              };
+              return writeNamespace(targetKey, nextData).then(function () {
+                syncActiveIfMatches(targetKey, nextData, true);
+                showToast((merge ? '已合併匯入存檔：' : '已覆蓋匯入存檔：') + displayNameFromKey(targetKey));
+                openSaveManager(targetKey);
+              });
+            });
+          } catch (_) {
+            showToast('存檔 JSON 格式錯誤');
+          }
+        };
+        reader.readAsText(file, 'utf-8');
+      }
+
+      // --- Event Listeners ---
+      window.addEventListener('message', function (e) {
+        if (e.source !== viewer.contentWindow) return;
+        const msg = e.data;
+        if (!msg || typeof msg !== 'object' || !msg.__pv) return;
+
+        if (msg.__pv === 'toggle-dock') {
+          toggleDock();
+        } else if (msg.__pv === 'kv-sync' && msg.kv && typeof msg.kv === 'object') {
+          currentState.kv = msg.kv;
+          schedulePersist();
+        } else if (msg.__pv === 'idb-sync' && msg.idb && typeof msg.idb === 'object') {
+          currentState.idb = msg.idb;
+          schedulePersist();
+        } else if (msg.__pv === 'geo-get') {
+          if (!navigator.geolocation) {
+            postToViewer({ __pv: 'geo-res', id: msg.id, ok: false, err: serializeGeoErr({ code: 2, message: '此瀏覽器不支援定位' }) });
+            return;
+          }
+          try {
+            navigator.geolocation.getCurrentPosition(
+              function (pos) { postToViewer({ __pv: 'geo-res', id: msg.id, ok: true, pos: serializeGeoPos(pos) }); },
+              function (err) { postToViewer({ __pv: 'geo-res', id: msg.id, ok: false, err: serializeGeoErr(err) }); },
+              msg.options || {}
+            );
+          } catch (err) {
+            postToViewer({ __pv: 'geo-res', id: msg.id, ok: false, err: serializeGeoErr(err) });
+          }
+        } else if (msg.__pv === 'geo-watch') {
+          if (!navigator.geolocation) {
+            postToViewer({ __pv: 'geo-watch-res', watchId: msg.watchId, ok: false, err: serializeGeoErr({ code: 2, message: '此瀏覽器不支援定位' }) });
+            return;
+          }
+          try {
+            var realId = navigator.geolocation.watchPosition(
+              function (pos) { postToViewer({ __pv: 'geo-watch-res', watchId: msg.watchId, ok: true, pos: serializeGeoPos(pos) }); },
+              function (err) { postToViewer({ __pv: 'geo-watch-res', watchId: msg.watchId, ok: false, err: serializeGeoErr(err) }); },
+              msg.options || {}
+            );
+            geoWatchMap.set(msg.watchId, realId);
+          } catch (err) {
+            postToViewer({ __pv: 'geo-watch-res', watchId: msg.watchId, ok: false, err: serializeGeoErr(err) });
+          }
+        } else if (msg.__pv === 'geo-clear') {
+          if (geoWatchMap.has(msg.watchId)) {
+            var existingId = geoWatchMap.get(msg.watchId);
+            geoWatchMap.delete(msg.watchId);
+            try {
+              if (navigator.geolocation) navigator.geolocation.clearWatch(existingId);
+            } catch (_) {}
+          }
+        }
+      });
+
+      window.addEventListener('touchstart', function (e) {
+        if (document.body.classList.contains('has-file') && e.touches && e.touches.length === 3) {
+          toggleDock();
+        }
+      }, { passive: true, capture: true });
+
+      window.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          if (modalBackdrop.classList.contains('open')) {
+            closeSaveManager();
+            return;
+          }
+          if (document.body.classList.contains('dock-visible')) {
+            setDockVisible(false);
+            return;
+          }
+        }
+        if (!document.body.classList.contains('has-file')) return;
+        if ((e.ctrlKey && e.shiftKey && (e.key === 'M' || e.key === 'm')) || (e.altKey && (e.key === 'm' || e.key === 'M'))) {
+          e.preventDefault();
+          toggleDock();
+        }
+      }, true);
+
+      dockBackdrop.addEventListener('click', function () { setDockVisible(false); });
+      modalBackdrop.addEventListener('click', function (e) {
+        if (e.target === modalBackdrop) closeSaveManager();
+      });
+
+      btnOpenBlank.addEventListener('click', triggerPicker);
+      btnSavesBlank.addEventListener('click', function () { openSaveManager(''); });
+      btnOpenDock.addEventListener('click', triggerPicker);
+      btnManageSaves.addEventListener('click', function () { openSaveManager(currentFileKey); });
+      btnExport.addEventListener('click', function () { exportNamespaceJson(currentFileKey, currentState); });
+      btnFullscreen.addEventListener('click', toggleFullscreen);
+      btnClear.addEventListener('click', clearViewer);
+
+      btnCloseModal.addEventListener('click', closeSaveManager);
+      nsSelect.addEventListener('change', function () { loadModalNamespace(nsSelect.value); });
+      btnModalImport.addEventListener('click', function () {
+        importInput.value = '';
+        importInput.click();
+      });
+      btnModalExport.addEventListener('click', function () {
+        exportNamespaceJson(modalTargetKey, modalTargetData);
+      });
+      btnSelectAll.addEventListener('click', function () {
+        const allChecks = Array.from(saveList.querySelectorAll('input[type="checkbox"]'));
+        const allChecked = allChecks.length > 0 && allChecks.every(function (c) { return c.checked; });
+        allChecks.forEach(function (c) { c.checked = !allChecked; });
+        updateDeleteButtonState();
+      });
+      btnDeleteSelected.addEventListener('click', deleteSelectedItems);
+      btnWipeNs.addEventListener('click', function () {
+        if (!modalTargetKey) return;
+        const name = displayNameFromKey(modalTargetKey);
+        if (!window.confirm('確定要刪除「' + name + '」的全部存檔？')) return;
+        deleteNamespace(modalTargetKey).then(function () {
+          modalTargetData = { kv: {}, idb: {} };
+          syncActiveIfMatches(modalTargetKey, modalTargetData, true);
+          showToast('已清除「' + name + '」全部存檔');
+          openSaveManager('');
+        });
+      });
+
+      fileInput.addEventListener('change', function () {
+        if (fileInput.files && fileInput.files[0]) loadFile(fileInput.files[0]);
+      });
+      importInput.addEventListener('change', function () {
+        if (importInput.files && importInput.files[0]) importSaveJson(importInput.files[0]);
+      });
+
+      window.addEventListener('dragenter', function (e) {
+        if (!e.dataTransfer || !e.dataTransfer.types || !Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        dragDepth += 1;
+        document.body.classList.add('drag-over');
+      });
+      window.addEventListener('dragover', function (e) {
+        if (!e.dataTransfer || !e.dataTransfer.types || !Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+      });
+      window.addEventListener('dragleave', function () {
+        if (dragDepth === 0) return;
+        dragDepth -= 1;
+        if (dragDepth === 0) document.body.classList.remove('drag-over');
+      });
+      window.addEventListener('drop', function (e) {
+        if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files[0]) {
+          dragDepth = 0;
+          document.body.classList.remove('drag-over');
+          return;
+        }
+        e.preventDefault();
+        dragDepth = 0;
+        document.body.classList.remove('drag-over');
+        loadFile(e.dataTransfer.files[0]);
+      });
+
+      const isLocalhost =
+        location.hostname === 'localhost' ||
+        location.hostname === '127.0.0.1' ||
+        location.hostname === '[::1]';
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || isLocalhost)) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
